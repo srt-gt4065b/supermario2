@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>슈퍼마리오 웹게임</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+body {
+  margin: 0;
+  background: #87CEFA;
+  font-family: Arial, sans-serif;
+  text-align: center;
+}
+
+#loginBox, #gameBox, #rankingBox {
+  display: none;
+  margin-top: 50px;
+}
+
+#gameCanvas {
+  background: #6B8E23;
+  display: block;
+  margin: 0 auto;
+  border: 3px solid #222;
+}
+
+button {
+  padding: 12px 22px;
+  margin: 10px;
+  cursor: pointer;
+  font-size: 18px;
+  border-radius: 8px;
+  border: none;
+  background: #ff5722;
+  color: white;
+}
+
+#rankingTable {
+  width: 320px;
+  margin: 20px auto;
+  border-collapse: collapse;
+  font-size: 18px;
+}
+
+#rankingTable th, #rankingTable td {
+  border: 1px solid #555;
+  padding: 8px;
+}
+</style>
+</head>
+<body>
+
+<h1>🎮 슈퍼마리오 웹게임</h1>
+
+<!-- 로그인 -->
+<div id="loginBox">
+  <h2>로그인 후 게임을 시작하세요</h2>
+  <input type="text" id="username" placeholder="사용자 이름 입력" style="padding:10px;font-size:18px;">
+  <br>
+  <button onclick="startLogin()">로그인</button>
+</div>
+
+<!-- 게임 화면 -->
+<div id="gameBox">
+  <h2 id="welcome"></h2>
+  <canvas id="gameCanvas" width="600" height="300"></canvas>
+  <h3>점수: <span id="scoreText">0</span></h3>
+  <button onclick="endGame()">게임 종료</button>
+</div>
+
+<!-- 순위표 -->
+<div id="rankingBox">
+  <h2>🏆 실시간 랭킹</h2>
+  <table id="rankingTable">
+    <thead>
+      <tr><th>순위</th><th>이름</th><th>점수</th></tr>
+    </thead>
+    <tbody id="rankingBody"></tbody>
+  </table>
+  <button onclick="restart()">다시 하기</button>
+</div>
+
+
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-database-compat.js"></script>
+
+<script>
+// =======================================================
+// 🔥 Firebase 설정 (본인 프로젝트 값으로 변경해주세요)
+// =======================================================
+const firebaseConfig = {
+  apiKey: "AIzaSyBsUtTTWD4tzWdWCebPl834ZlXyLrc0wVg",
+  authDomain: "supermario-7350a.firebaseapp.com",
+  databaseURL: "https://supermario-7350a-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "supermario-7350a",
+  storageBucket: "supermario-7350a.firebasestorage.app",
+  messagingSenderId: "495338349310",
+  appId: "1:495338349310:web:ce0b5d684a96cae2167baf",
+  measurementId: "G-V1SPHBN284"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+// =======================================================
+// 전역변수
+// =======================================================
+let user = "";
+let score = 0;
+let gameRunning = false;
+
+// DOM
+const loginBox = document.getElementById("loginBox");
+const gameBox = document.getElementById("gameBox");
+const rankingBox = document.getElementById("rankingBox");
+
+const scoreText = document.getElementById("scoreText");
+const rankingBody = document.getElementById("rankingBody");
+
+// 초기 화면
+loginBox.style.display = "block";
+
+// =======================================================
+// 로그인
+// =======================================================
+function startLogin() {
+  const input = document.getElementById("username").value.trim();
+  if (!input) {
+    alert("이름을 입력하세요!");
+    return;
+  }
+  user = input;
+
+  loginBox.style.display = "none";
+  gameBox.style.display = "block";
+  document.getElementById("welcome").innerText = `환영합니다, ${user}님!`;
+
+  startGame();
+}
+
+// =======================================================
+// 게임 로직 (슈퍼마리오 점프 게임 기본 형태)
+// =======================================================
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+let mario = { x: 50, y: 240, w: 40, h: 40, dy: 0, onGround: true };
+let obstacle = { x: 600, y: 250, w: 30, h: 30 };
+let gravity = 0.5;
+
+document.addEventListener("keydown", (e) => {
+  if (e.code === "Space" && mario.onGround) {
+    mario.dy = -10;
+    mario.onGround = false;
+  }
+});
+
+function startGame() {
+  score = 0;
+  scoreText.innerText = score;
+  gameRunning = true;
+  obstacle.x = 600;
+  loop();
+}
+
+function loop() {
+  if (!gameRunning) return;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // 마리오 중력 처리
+  mario.y += mario.dy;
+  mario.dy += gravity;
+
+  if (mario.y >= 240) {
+    mario.y = 240;
+    mario.dy = 0;
+    mario.onGround = true;
+  }
+
+  // 장애물 이동
+  obstacle.x -= 5;
+  if (obstacle.x < -30) {
+    obstacle.x = 600;
+    score++;
+    scoreText.innerText = score;
+  }
+
+  // 충돌 검사
+  if (
+    mario.x < obstacle.x + obstacle.w &&
+    mario.x + mario.w > obstacle.x &&
+    mario.y < obstacle.y + obstacle.h &&
+    mario.y + mario.h > obstacle.y
+  ) {
+    gameRunning = false;
+    saveScore();
+    return;
+  }
+
+  // 마리오 그리기
+  ctx.fillStyle = "red";
+  ctx.fillRect(mario.x, mario.y, mario.w, mario.h);
+
+  // 장애물 그리기
+  ctx.fillStyle = "black";
+  ctx.fillRect(obstacle.x, obstacle.y, obstacle.w, obstacle.h);
+
+  requestAnimationFrame(loop);
+}
+
+// =======================================================
+// 점수 저장 (Realtime DB)
+// =======================================================
+function saveScore() {
+  firebase.database().ref("scores/" + user).set({
+    username: user,
+    score: score,
+    timestamp: Date.now()
+  }).then(() => {
+    showRanking();
+  });
+}
+
+// =======================================================
+// 랭킹 불러오기
+// =======================================================
+function showRanking() {
+  gameBox.style.display = "none";
+  rankingBox.style.display = "block";
+
+  rankingBody.innerHTML = "";
+
+  db.ref("scores")
+    .orderByChild("score")
+    .limitToLast(20)
+    .once("value", (snapshot) => {
+      let list = [];
+      snapshot.forEach(child => list.push(child.val()));
+
+      list.sort((a, b) => b.score - a.score);
+
+      list.forEach((item, idx) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${idx + 1}</td>
+          <td>${item.username}</td>
+          <td>${item.score}</td>`;
+        rankingBody.appendChild(tr);
+      });
+    });
+}
+
+// =======================================================
+// 다시 하기
+// =======================================================
+function restart() {
+  rankingBox.style.display = "none";
+  loginBox.style.display = "block";
+}
+</script>
+
+</body>
+</html>
